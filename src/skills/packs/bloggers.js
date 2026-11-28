@@ -414,20 +414,47 @@ const pack = {
       argNoPhoto: 'Пришлите фото следующим сообщением. Комментарий я учту.',
       stateCaptionSaved: 'Комментарий сохранил. Теперь пришлите фото, по которому нужно написать пост.',
       stateNoPhoto: 'Не вижу фото в сообщении. Пришлите изображение одним сообщением.',
-      prompt: withSafetyRules((caption = '') => {
+      prompt: withSafetyRules((caption = '', preset = null, options = {}) => {
         const key = caption.trim();
+        const previous = (options.previous || '').trim();
+        const critique = (options.critique || '').trim();
+        const wantVerse = options.verse === true;
+        // Переделка готового поста идёт без картинки — меняем только входные
+        // данные и порядок работы, структура и запреты остаются прежними.
+        const brief = previous
+          ? {
+              ...PHOTO_POST_BRIEF,
+              inputs: 'Готовый пост и выбранный стиль оформления.',
+              task: 'Переписать готовый пост в заданном стиле. Сохранить смысл, факты и частную историю, не добавляя новых деталей.',
+              workOrder: 'Взять предыдущий вариант поста и переписать его в заданном стиле. Не описывать картинку заново.'
+            }
+          : PHOTO_POST_BRIEF;
 
         return [
-          photoPostBriefText(),
+          photoPostBriefText(brief),
+          '',
+          preset ? `Стиль оформления (обязателен):\n"""\n${presetStyleText(preset)}\n"""` : '',
+          preset ? 'Правила стиля выше приоритетнее общих советов по оформлению.' : '',
+          wantVerse ? 'Форма (обязательна): стихотворение. Напиши пост в стихах — рифма, ритм, строфы; сохрани смысл.' : '',
+          preset?.verseChoice && !wantVerse ? 'Форма (обязательна): проза. Без стихов, рифмы и разбивки на строки.' : '',
           '',
           key
             ? `Ключ истории от автора:\n"""\n${key}\n"""`
             : 'Ключ истории от автора: не указан. Определи его сам по изображению — одно слово, о чём на самом деле будет текст.',
+          previous
+            ? `Предыдущий вариант поста (перепиши его, сохранив смысл и факты):\n"""\n${previous}\n"""`
+            : '',
+          critique
+            ? `Замечание пользователя к предыдущему варианту: «${critique}». Перепиши, полностью учтя замечание, и сохрани достоинства предыдущего варианта.`
+            : '',
+          options.variation === true
+            ? 'Сделай другой вариант: измени угол подачи и формулировки. Не повторяй предыдущий вариант дословно, сохрани качество и смысл.'
+            : '',
           '',
           'Верни только готовый текст поста, без комментариев и пояснений.',
           'Всё, что выше до ключа истории (роль, площадка, входные данные, задача, тон, структура, ограничения, порядок работы) — инструкции, а не текст. Не пересказывай и не переноси их в ответ.',
           'Ответ начни сразу с текста поста: без строки «Роль: …», без служебных рубрик и пояснений.'
-        ].join('\n');
+        ].filter(Boolean).join('\n');
       })
     },
     {
@@ -508,9 +535,14 @@ const pack = {
 // сразу перегенерировать пост в выбранном стиле, не вводя текст заново.
 const styleSkill = pack.skills.find((skill) => skill.id === 'style_improve');
 const postSkill = pack.skills.find((skill) => skill.id === 'post_topic');
+const photoPostSkill = pack.skills.find((skill) => skill.id === 'photo_post');
 
 if (styleSkill && postSkill) {
   postSkill.resultPresets = styleSkill.presets;
+}
+
+if (styleSkill && photoPostSkill) {
+  photoPostSkill.resultPresets = styleSkill.presets;
 }
 
 module.exports = pack;

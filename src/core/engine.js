@@ -173,21 +173,28 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
   }
 
   // Промпт перегенерации: исходная задача + предыдущий результат + правка.
-  // Для фото-скиллов правим текст результата (ссылки на фото ВК протухают).
+  // Для фото-скиллов правим текст результата (ссылки на фото ВК протухают),
+  // сохраняя выбранный стиль оформления.
   function buildRevisionPrompt(skill, generation, critique, senderId) {
-    const parts = [];
-
     if (skill.kind === 'photo') {
-      parts.push('Перепиши пост для социальной сети по правке пользователя. Исходное фото больше недоступно — опирайся на предыдущий вариант поста.');
-      parts.push(`Предыдущий вариант поста:\n${generation.result}`);
-    } else {
       const preset = (skill.presets || skill.resultPresets || []).find((item) => item.id === generation.input.preset) || null;
-      parts.push(skill.prompt(generation.input.text, preset, {
+
+      return skill.prompt(generation.input.caption, preset, {
+        verse: generation.input.verse,
+        previous: generation.result,
+        critique,
+        variation: !critique
+      });
+    }
+
+    const preset = (skill.presets || skill.resultPresets || []).find((item) => item.id === generation.input.preset) || null;
+    const parts = [
+      skill.prompt(generation.input.text, preset, {
         verse: generation.input.verse,
         context: generation.input.context
-      }));
-      parts.push(`Предыдущий вариант:\n${generation.result}`);
-    }
+      }),
+      `Предыдущий вариант:\n${generation.result}`
+    ];
 
     if (critique) {
       parts.push(`Пользователь недоволен результатом. Замечание: «${critique}». Перепиши, полностью учтя замечание, и сохрани достоинства предыдущего варианта.`);
@@ -195,10 +202,7 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
       parts.push('Сделай другой вариант: измени угол подачи и формулировки. Не повторяй предыдущий вариант дословно, сохрани качество и смысл.');
     }
 
-    const prompt = parts.join('\n\n');
-
-    // Фото-правки без карточки стиля: критика прошлых фото описывает кадры.
-    return skill.kind === 'photo' ? prompt : applyStyleHint(prompt, senderId);
+    return applyStyleHint(parts.join('\n\n'), senderId);
   }
 
   // Перегенерация по сохранённому результату: вариация или правка по критике.
@@ -254,6 +258,15 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
   // Предыдущие варианты намеренно не передаём — иначе модель переписывает
   // уже изменённый текст и стиль «дрейфует» от оригинала.
   function buildPresetPrompt(skill, generation, preset, senderId, verse) {
+    // Фото-пост переписываем по сохранённому результату: исходного текста нет,
+    // а картинка к этому моменту уже недоступна.
+    if (skill.kind === 'photo') {
+      return skill.prompt(generation.input.caption, preset, {
+        verse,
+        previous: generation.result
+      });
+    }
+
     const parts = [
       skill.prompt(generation.input.text, preset, { verse, context: generation.input.context }),
       'Перепиши именно исходный текст в заданном стиле оформления. Сохрани смысл и факты, не опирайся на предыдущие варианты.'
@@ -334,8 +347,9 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
       refused = true;
     }
 
+    const usedSkill = meta ? registry.findSkillById(meta.skillId) : null;
     const usedPreset = meta?.input?.preset
-      ? registry.findSkillById(meta.skillId)?.presets?.find((item) => item.id === meta.input.preset)
+      ? (usedSkill?.presets || usedSkill?.resultPresets || []).find((item) => item.id === meta.input.preset)
       : null;
 
     if (usedPreset && looksLikePromptEcho(reply, usedPreset)) {
@@ -1006,7 +1020,7 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
         // а не просим прислать новый.
         const generation = getActiveGeneration(senderId);
 
-        if (generation && generation.skillId === skill.id && generation.kind !== 'photo') {
+        if (generation && generation.skillId === skill.id) {
           if (preset.verseChoice) {
             await askVerse(context, skill, preset, generation);
             return;

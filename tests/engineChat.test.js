@@ -9,7 +9,11 @@ const { GENERAL_REFUSAL_TEXT } = require('../src/core/moderation');
 const bloggersPack = require('../src/skills/packs/bloggers');
 const businessPack = require('../src/skills/packs/business');
 
-function makeHarness({ chatReply = 'ОТВЕТ', logPrompts = false } = {}) {
+function makeHarness({
+  chatReply = 'ОТВЕТ',
+  logPrompts = false,
+  assistant = { downloadImage: jest.fn(), photoMaxSizeMb: 5 }
+} = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'textorio-chat-'));
   const profileStore = createProfileStore({ dataDir });
   const provider = {
@@ -17,7 +21,6 @@ function makeHarness({ chatReply = 'ОТВЕТ', logPrompts = false } = {}) {
     vision: jest.fn(async () => chatReply),
     capabilities: { vision: true, filesApi: false }
   };
-  const assistant = { downloadImage: jest.fn(), photoMaxSizeMb: 5 };
   const vk = { api: { messages: { setActivity: jest.fn(async () => {}) } } };
   const registry = createSkillRegistry([bloggersPack, businessPack], { capabilities: provider.capabilities });
   const engine = createBotEngine({
@@ -448,6 +451,64 @@ describe('движок: пресеты стиля', () => {
     expect(labels).toContain('💼 Деловой');
     expect(labels).toContain('❓ Помощь');
     expect(labels).not.toContain('⬅️ Назад');
+  });
+
+  it('фото-пост: после генерации есть меню стилей, смена стиля переписывает текст', async () => {
+    const { engine, provider, profileStore, message, callback } = makeHarness({
+      chatReply: 'Готовый пост',
+      assistant: {
+        downloadImage: jest.fn(async () => ({ buffer: Buffer.from('x'), contentType: 'image/jpeg' })),
+        photoMaxSizeMb: 5
+      }
+    });
+    const senderId = 841;
+    const photo = [{ type: 'photo', sizes: [{ url: 'http://x/p.jpg', width: 100, height: 100 }] }];
+
+    await engine.handleMessage(message(senderId, '/фотопост'));
+    await sleep(5);
+    const resultMessage = {
+      senderId,
+      peerId: senderId,
+      text: 'усталость',
+      attachments: photo,
+      send: jest.fn(async () => {})
+    };
+    await engine.handleMessage(resultMessage);
+    await sleep(5);
+
+    expect(provider.vision).toHaveBeenCalledTimes(1);
+    const stylesMessage = resultMessage.send.mock.calls.find((call) => String(call[0]).startsWith('Можно переделать'));
+    expect(stylesMessage).toBeTruthy();
+
+    const keyboard = JSON.parse(stylesMessage[1].keyboard.toString());
+    const labels = keyboard.buttons.flat().map((b) => b.action.label);
+    expect(labels).toContain('💼 Деловой');
+
+    const generation = profileStore.load(senderId).lastGeneration;
+    expect(generation.kind).toBe('photo');
+
+    await sleep(10);
+    const click = callback(senderId, { a: 'style', s: 'photo_post', p: 'dovlatov' });
+    await engine.handleMessageEvent(click);
+    await sleep(10);
+
+    expect(provider.chat).toHaveBeenCalledTimes(1);
+    const prompt = provider.chat.mock.calls[0][0];
+    expect(prompt).toContain('Стиль оформления (обязателен)');
+    expect(prompt).toContain('Готовый пост');
+    expect(prompt).toContain('усталость');
+    expect(profileStore.load(senderId).lastGeneration.input.preset).toBe('dovlatov');
+
+    const restyled = profileStore.load(senderId).lastGeneration;
+    await sleep(10);
+    await engine.handleMessageEvent(callback(senderId, { a: 'regen', g: restyled.id }));
+    await sleep(10);
+
+    expect(provider.chat).toHaveBeenCalledTimes(2);
+    const revisionPrompt = provider.chat.mock.calls[1][0];
+    expect(revisionPrompt).toContain('Стиль оформления (обязателен)');
+    expect(revisionPrompt).toContain('Довлатов');
+    expect(revisionPrompt).toContain('Сделай другой вариант');
   });
 
   it('пост: Пушкин под результатом — выбор «Прозой» перегенерирует пост', async () => {
