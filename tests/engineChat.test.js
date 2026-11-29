@@ -410,8 +410,8 @@ describe('движок: пресеты стиля', () => {
     await engine.handleMessage(message(senderId, 'проспал, за окном слякоть'));
     expect(provider.chat).toHaveBeenCalledTimes(1);
     const prompt = provider.chat.mock.calls[0][0];
-    expect(prompt).toContain('личного блога');
-    expect(prompt).toContain('Введение (состояние "до")');
+    expect(prompt).toContain('профессиональный автор текстов для социальных сетей');
+    expect(prompt).toContain('Интересное начало, которое вовлекает читателя.');
     expect(prompt).toContain('проспал, за окном слякоть');
     expect(prompt).not.toContain('вопрос читателю');
   });
@@ -427,7 +427,7 @@ describe('движок: пресеты стиля', () => {
     expect(provider.chat).toHaveBeenCalledTimes(1);
     const prompt = provider.chat.mock.calls[0][0];
     expect(prompt).toContain('Сегодня всё успел');
-    expect(prompt).toContain('Пиши строго по теме');
+    expect(prompt).toContain('Не предоставлены.');
     // Никаких предустановленных деталей сцены в промпте быть не должно.
     expect(prompt).not.toContain('недосыпа');
     expect(prompt).not.toContain('кружк');
@@ -670,7 +670,7 @@ describe('движок: пресеты стиля', () => {
     expect(provider.chat).toHaveBeenCalledTimes(1);
     const prompt = provider.chat.mock.calls[0][0];
     expect(prompt).toContain('сегодня всё успел');
-    expect(prompt).toContain('личного блога');
+    expect(prompt).toContain('профессиональный автор текстов для социальных сетей');
   });
 
   it('под результатом нет «Назад» — только реакции', async () => {
