@@ -544,6 +544,32 @@ describe('движок: пресеты стиля', () => {
     expect(profileStore.load(senderId).lastGeneration.input.base).toBe('Первый вариант');
   });
 
+  it('пост: вторая смена стиля идёт от исходной темы, а не от первого стиля', async () => {
+    const { engine, provider, message, callback } = makeHarness({ chatReply: 'Первый вариант' });
+    const senderId = 843;
+
+    await engine.handleMessage(message(senderId, 'Создать пост'));
+    await engine.handleMessage(message(senderId, 'Сегодня всё успел'));
+    await engine.handleMessage(message(senderId, 'проспал, слякоть'));
+    await sleep(5);
+
+    provider.chat
+      .mockResolvedValueOnce('Второй вариант')
+      .mockResolvedValueOnce('Третий вариант');
+
+    await sleep(10);
+    await engine.handleMessageEvent(callback(senderId, { a: 'style', s: 'post_topic', p: 'dovlatov' }));
+    await sleep(10);
+    await engine.handleMessageEvent(callback(senderId, { a: 'style', s: 'post_topic', p: 'casual' }));
+    await sleep(10);
+
+    expect(provider.chat).toHaveBeenCalledTimes(3);
+    const secondPrompt = provider.chat.mock.calls[2][0];
+    expect(secondPrompt).toContain('Сегодня всё успел');
+    expect(secondPrompt).toContain('проспал, слякоть');
+    expect(secondPrompt).not.toContain('Второй вариант');
+  });
+
   it('пост: Пушкин под результатом — выбор «Прозой» перегенерирует пост', async () => {
     const { engine, provider, profileStore, message, callback } = makeHarness({ chatReply: 'Готовый пост' });
     const senderId = 839;
