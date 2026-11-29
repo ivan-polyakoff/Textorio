@@ -261,9 +261,11 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
     // Фото-пост переписываем по сохранённому результату: исходного текста нет,
     // а картинка к этому моменту уже недоступна.
     if (skill.kind === 'photo') {
+      // Стиль меняем от исходного результата, а не от последней переделки:
+      // иначе новый стиль накладывается поверх предыдущего.
       return skill.prompt(generation.input.caption, preset, {
         verse,
-        previous: generation.result
+        previous: generation.input.base || generation.result
       });
     }
 
@@ -290,6 +292,11 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
       ? verse
       : (preset.form === 'poem' ? true : undefined);
     const input = { ...generation.input, preset: preset.id };
+
+    // Для фото запоминаем исходный результат: смена стиля всегда идёт от него.
+    if (skill.kind === 'photo' && !input.base) {
+      input.base = generation.input.base || generation.result;
+    }
 
     if (typeof resolvedVerse === 'boolean') {
       input.verse = resolvedVerse;

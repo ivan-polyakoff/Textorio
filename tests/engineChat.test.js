@@ -511,6 +511,39 @@ describe('движок: пресеты стиля', () => {
     expect(revisionPrompt).toContain('Сделай другой вариант');
   });
 
+  it('фото-пост: вторая смена стиля идёт от исходного текста, а не от первого стиля', async () => {
+    const { engine, provider, profileStore, message, callback } = makeHarness({
+      chatReply: 'Первый вариант',
+      assistant: {
+        downloadImage: jest.fn(async () => ({ buffer: Buffer.from('x'), contentType: 'image/jpeg' })),
+        photoMaxSizeMb: 5
+      }
+    });
+    const senderId = 842;
+    const photo = [{ type: 'photo', sizes: [{ url: 'http://x/p.jpg', width: 100, height: 100 }] }];
+
+    await engine.handleMessage(message(senderId, '/фотопост'));
+    await sleep(5);
+    await engine.handleMessage({ senderId, peerId: senderId, text: 'усталость', attachments: photo, send: jest.fn(async () => {}) });
+    await sleep(5);
+
+    provider.chat
+      .mockResolvedValueOnce('Второй вариант')
+      .mockResolvedValueOnce('Третий вариант');
+
+    await sleep(10);
+    await engine.handleMessageEvent(callback(senderId, { a: 'style', s: 'photo_post', p: 'dovlatov' }));
+    await sleep(10);
+    await engine.handleMessageEvent(callback(senderId, { a: 'style', s: 'photo_post', p: 'casual' }));
+    await sleep(10);
+
+    expect(provider.chat).toHaveBeenCalledTimes(2);
+    const secondPrompt = provider.chat.mock.calls[1][0];
+    expect(secondPrompt).toContain('Первый вариант');
+    expect(secondPrompt).not.toContain('Второй вариант');
+    expect(profileStore.load(senderId).lastGeneration.input.base).toBe('Первый вариант');
+  });
+
   it('пост: Пушкин под результатом — выбор «Прозой» перегенерирует пост', async () => {
     const { engine, provider, profileStore, message, callback } = makeHarness({ chatReply: 'Готовый пост' });
     const senderId = 839;
