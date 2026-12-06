@@ -72,8 +72,18 @@ function createProfileStore({ dataDir }) {
       };
     } catch (error) {
       if (error.code !== 'ENOENT') {
-        // Повреждённый файл не должен ронять бота: начинаем с чистого профиля.
-        logger.warn(`Профиль ${key} не читается (${error.message}), начинаю с чистого.`);
+        // Повреждённый файл не должен ронять бота: начинаем с чистого профиля,
+        // но битый файл сохраняем в бэкап, иначе первая же запись затрёт его
+        // вместе с санкциями и памятью стиля.
+        const file = fileFor(key);
+        const backup = `${file}.corrupt-${Date.now()}`;
+
+        try {
+          fs.renameSync(file, backup);
+          logger.warn(`Профиль ${key} не читается (${error.message}), сохранён в ${backup}, начинаю с чистого.`);
+        } catch (renameError) {
+          logger.warn(`Профиль ${key} не читается (${error.message}), копию сохранить не удалось (${renameError.message}), начинаю с чистого.`);
+        }
       }
       profile = blankProfile(key);
     }

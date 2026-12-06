@@ -3,7 +3,7 @@
 // через контракт (src/providers/provider.js). Ни VK, ни GigaChat здесь не упоминаются.
 // Специфика VK (клавиатуры vk-io, скачивание фото) остаётся в transport.
 
-const { sendWithOptionalKeyboard, getPhotoUrls, withTyping, buildKeyboard, buildInlineFeedbackKeyboard, buildInlineStyleKeyboard, buildInlineVerseKeyboard, buildInlinePostContextKeyboard, buildEmptyKeyboard } = require('../utils/vk');
+const { sendWithOptionalKeyboard, getPhotoUrls, withTyping, buildKeyboard, buildInlineFeedbackKeyboard, buildInlineStyleKeyboard, buildInlineVerseKeyboard, buildInlinePostContextKeyboard, buildInlineOccasionKeyboard, buildInlineSkipKeyboard, buildEmptyKeyboard } = require('../utils/vk');
 const { createRateLimiter } = require('../utils/rateLimiter');
 const { getPersona } = require('../config/persona');
 const { SAFETY_RULES } = require('../config/safety');
@@ -85,6 +85,16 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
   // Вопрос бытовых деталей после темы поста (скилл с wantsContext).
   function postContextKeyboard(skill) {
     return buildInlinePostContextKeyboard({ skillId: skill.id });
+  }
+
+  // Выбор повода поздравления (скилл с occasions).
+  function occasionKeyboard(skill) {
+    return buildInlineOccasionKeyboard({ skillId: skill.id, occasions: skill.occasions });
+  }
+
+  // Шаг деталей поздравления: можно пропустить.
+  function skipDetailsKeyboard(skill) {
+    return buildInlineSkipKeyboard({ skillId: skill.id });
   }
 
   // Стиль с необязательной формой (Пушкин): спрашиваем «стихи или проза?».
@@ -191,7 +201,8 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
     const parts = [
       skill.prompt(generation.input.text, preset, {
         verse: generation.input.verse,
-        context: generation.input.context
+        context: generation.input.context,
+        occasion: generation.input.occasion
       }),
       `Предыдущий вариант:\n${generation.result}`
     ];
@@ -270,7 +281,7 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
     }
 
     const parts = [
-      skill.prompt(generation.input.text, preset, { verse, context: generation.input.context }),
+      skill.prompt(generation.input.text, preset, { verse, context: generation.input.context, occasion: generation.input.occasion }),
       'Перепиши именно исходный текст в заданном стиле оформления. Сохрани смысл и факты, не опирайся на предыдущие варианты.'
     ];
 
@@ -365,7 +376,9 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
       refused = true;
     }
 
-    if (meta) {
+    // Ошибку провайдера не сохраняем как результат: иначе 👍 запишет текст
+    // ошибки в память стиля, а кнопки правки будут переписывать «ошибку».
+    if (meta && reply !== GENERIC_ERROR_TEXT) {
       const generation = saveGeneration(context.senderId, meta, reply, meta.feedbacks);
       const skill = registry.findSkillById(meta.skillId);
       const presets = skill?.presets || skill?.resultPresets || null;
@@ -392,7 +405,7 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
 
   async function generateByText(skill, input, senderId) {
     const preset = (skill.presets || skill.resultPresets || []).find((item) => item.id === input.preset) || null;
-    const prompt = applyStyleHint(skill.prompt(input.text, preset, { verse: input.verse, context: input.context }), senderId);
+    const prompt = applyStyleHint(skill.prompt(input.text, preset, { verse: input.verse, context: input.context, occasion: input.occasion }), senderId);
     logPrompt(`${skill.id}${preset ? `:${preset.id}` : ''}`, prompt, senderId);
     return provider.chat(prompt, { system: SAFETY_RULES });
   }
@@ -469,10 +482,65 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
       return;
     }
 
+    if (skill.occasions) {
+      setUserState(context.senderId, registry.stateOf(skill), { stage: 'occasion' });
+      await send(context, skill.askOccasion, null, occasionKeyboard(skill));
+      return;
+    }
+
     await send(context, skill.ask, registry.packRows(skill.pack));
   }
 
   async function handleSkillStateMessage(skill, context, userState) {
+    // Пошаговый мастер поздравления: повод → кого → детали.
+    if (skill.occasions) {
+      const stage = userState.stage || 'occasion';
+      const text = (context.text || '').trim();
+
+      if (stage === 'occasion') {
+        if (!text) {
+          await send(context, skill.askOccasion, null, occasionKeyboard(skill));
+          return;
+        }
+
+        setUserState(context.senderId, registry.stateOf(skill), { stage: 'target', occasion: text });
+        await send(context, skill.askTarget);
+        return;
+      }
+
+      if (stage === 'target') {
+        if (!text) {
+          await send(context, skill.askTarget);
+          return;
+        }
+
+        setUserState(context.senderId, registry.stateOf(skill), {
+          stage: 'details',
+          occasion: userState.occasion,
+          target: text
+        });
+        await send(context, skill.askDetails, null, skipDetailsKeyboard(skill));
+        return;
+      }
+
+      if (stage === 'details') {
+        deleteUserState(context.senderId);
+        const input = {
+          text: userState.target,
+          context: text || null,
+          occasion: userState.occasion
+        };
+
+        await runGeneration(
+          context,
+          registry.packRows(skill.pack),
+          () => runSkill(skill, context, input),
+          { skillId: skill.id, kind: skill.kind, input, feedbacks: [] }
+        );
+        return;
+      }
+    }
+
     // Готовые стили (presets): текст кнопки выбирает стиль и держит состояние.
     if (skill.presets && context.text) {
       const preset = registry.findPreset(skill.id, context.text);
@@ -1014,6 +1082,49 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
       }
 
       // Выбор готового стиля до ввода текста — состояния и генерации ещё нет.
+      if (payload.a === 'occasion') {
+        const skill = registry.findSkillById(payload.s);
+        const option = skill?.occasions?.find((item) => item.id === payload.o);
+
+        if (!skill || !option) {
+          await safeAnswer(context, 'Не понял повод');
+          return;
+        }
+
+        if (option.id === 'custom') {
+          setUserState(senderId, registry.stateOf(skill), { stage: 'occasion' });
+          await safeAnswer(context, 'Другой повод');
+          await send(context, skill.askCustomOccasion);
+          return;
+        }
+
+        setUserState(senderId, registry.stateOf(skill), { stage: 'target', occasion: option.button });
+        await safeAnswer(context, option.button);
+        await send(context, skill.askTarget);
+        return;
+      }
+
+      if (payload.a === 'congratsSkip') {
+        const skill = registry.findSkillById(payload.s);
+        const userState = getUserState(senderId);
+
+        if (!skill?.occasions || userState?.stage !== 'details' || !userState.target) {
+          await safeAnswer(context, 'Сначала выберите повод и адресата');
+          return;
+        }
+
+        deleteUserState(senderId);
+        const input = { text: userState.target, context: null, occasion: userState.occasion };
+        await safeAnswer(context, 'Без деталей');
+        await runGeneration(
+          context,
+          registry.packRows(skill.pack),
+          () => runSkill(skill, context, input),
+          { skillId: skill.id, kind: skill.kind, input, feedbacks: [] }
+        );
+        return;
+      }
+
       if (payload.a === 'style') {
         const skill = registry.findSkillById(payload.s);
         const preset = (skill?.presets || skill?.resultPresets || []).find((item) => item.id === payload.p);

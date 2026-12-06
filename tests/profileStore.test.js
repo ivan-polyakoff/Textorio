@@ -93,6 +93,27 @@ describe('createProfileStore', () => {
     expect(profile.tier.level).toBe('premium');
   });
 
+  it('повреждённый файл сохраняется в бэкап, а не затирается при save', () => {
+    const { store, dataDir } = makeStore();
+    const dir = path.join(dataDir, 'profiles');
+    const file = path.join(dir, '14.json');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, '{ это не json');
+
+    store.load(14);
+
+    const backups = fs.readdirSync(dir).filter((name) => name.startsWith('14.json.corrupt-'));
+    expect(backups).toHaveLength(1);
+    expect(fs.readFileSync(path.join(dir, backups[0]), 'utf8')).toBe('{ это не json');
+    expect(fs.existsSync(file)).toBe(false);
+
+    // Бэкап не считается профилем, а новая запись создаёт чистый файл.
+    expect(store.count()).toBe(0);
+    store.save(store.load(14));
+    expect(fs.existsSync(file)).toBe(true);
+    expect(store.count()).toBe(1);
+  });
+
   it('blankProfile возвращает независимые объекты', () => {
     const first = blankProfile('a');
     const second = blankProfile('b');

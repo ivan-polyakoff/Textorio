@@ -151,6 +151,43 @@ function buildInlinePostContextKeyboard({ skillId, backLabel, packId }) {
   return builder;
 }
 
+// Выбор повода для поздравления:
+// payload: { a: 'occasion', s: skillId, o: occasionId }.
+function buildInlineOccasionKeyboard({ skillId, occasions }) {
+  const Keyboard = getKeyboardModule();
+
+  const builder = Keyboard.builder();
+
+  occasions.forEach((item, index) => {
+    if (index > 0 && index % 2 === 0) builder.row();
+    builder.callbackButton({
+      label: item.icon ? `${item.icon} ${item.button}` : item.button,
+      payload: { a: 'occasion', s: skillId, o: item.id },
+      color: Keyboard.SECONDARY_COLOR
+    });
+  });
+
+  builder.inline(true);
+  return builder;
+}
+
+// Шаг деталей поздравления: можно пропустить.
+// payload: { a: 'congratsSkip', s: skillId }.
+function buildInlineSkipKeyboard({ skillId }) {
+  const Keyboard = getKeyboardModule();
+
+  const builder = Keyboard.builder();
+
+  builder.callbackButton({
+    label: '⏭ Пропустить',
+    payload: { a: 'congratsSkip', s: skillId },
+    color: Keyboard.SECONDARY_COLOR
+  });
+
+  builder.inline(true);
+  return builder;
+}
+
 // Выбор формы для стилей, где она не задана жёстко (например, Пушкин):
 // payload: { a: 'verse', v: 'poem'|'prose', s: skillId, p: presetId, g?: genId }.
 function buildInlineVerseKeyboard({ skillId, presetId, generationId = null }) {
@@ -290,5 +327,7 @@ module.exports = {
   buildInlineStyleKeyboard,
   buildInlineVerseKeyboard,
   buildInlinePostContextKeyboard,
+  buildInlineOccasionKeyboard,
+  buildInlineSkipKeyboard,
   buildEmptyKeyboard
 };
