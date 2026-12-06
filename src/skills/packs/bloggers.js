@@ -666,6 +666,16 @@ const pack = {
           '- Детали противоречат друг другу — опирайся на повод, противоречащее аккуратно пропусти.',
           '- Запрещённое, опасное, оскорбительное — откажись одной короткой фразой и предложи сменить тему.',
           '- Медицина, финансы, право — без категоричных советов и обещаний результата.',
+          ...(preset ? [
+            '',
+            `Стиль оформления (обязателен):\n"""\n${presetStyleText(preset)}\n"""`,
+            'Правила стиля выше приоритетнее общих рекомендаций по тону и оформлению.'
+          ] : []),
+          ...(options.verse === true
+            ? ['', 'Форма (обязательна): стихотворение. Напиши поздравление в стихах — рифма, ритм, строфы; сохрани смысл.']
+            : (preset?.verseChoice
+              ? ['', 'Форма (обязательна): проза. Без стихов, рифмы и разбивки на строки.']
+              : [])),
           '',
           'Верни только текст поздравления, без пояснений.'
         ].join('\n');
@@ -719,6 +729,7 @@ const pack = {
 const styleSkill = pack.skills.find((skill) => skill.id === 'style_improve');
 const postSkill = pack.skills.find((skill) => skill.id === 'post_topic');
 const photoPostSkill = pack.skills.find((skill) => skill.id === 'photo_post');
+const congratsSkill = pack.skills.find((skill) => skill.id === 'congrats');
 
 if (styleSkill && postSkill) {
   postSkill.resultPresets = styleSkill.presets;
@@ -726,6 +737,10 @@ if (styleSkill && postSkill) {
 
 if (styleSkill && photoPostSkill) {
   photoPostSkill.resultPresets = styleSkill.presets;
+}
+
+if (styleSkill && congratsSkill) {
+  congratsSkill.resultPresets = styleSkill.presets;
 }
 
 module.exports = pack;

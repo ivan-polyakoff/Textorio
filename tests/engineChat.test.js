@@ -1007,4 +1007,34 @@ describe('движок: поздравление', () => {
     expect(prompt).toContain('КОГО поздравляем: сестру');
     expect(prompt).toContain('волновалась, но справилась');
   });
+
+  it('поздравление: после результата можно сменить стиль', async () => {
+    const { engine, provider, profileStore, message, callback } = makeHarness({ chatReply: 'Первый текст' });
+    const senderId = 904;
+
+    await engine.handleMessage(message(senderId, 'Поздравление'));
+    await engine.handleMessageEvent(callback(senderId, { a: 'occasion', s: 'congrats', o: 'birthday' }));
+    await engine.handleMessage(message(senderId, 'маму'));
+    const detailsMessage = message(senderId, '60 лет, любит сад');
+    await engine.handleMessage(detailsMessage);
+
+    const stylesMessage = detailsMessage.send.mock.calls.find((call) => String(call[0]).startsWith('Можно переделать'));
+    expect(stylesMessage).toBeTruthy();
+    const keyboard = JSON.parse(stylesMessage[1].keyboard.toString());
+    const labels = keyboard.buttons.flat().map((button) => button.action.label);
+    expect(labels).toContain('💼 Деловой');
+    expect(labels.length).toBeLessThanOrEqual(10);
+
+    provider.chat.mockResolvedValueOnce('Второй текст');
+    await engine.handleMessageEvent(callback(senderId, { a: 'style', s: 'congrats', p: 'dovlatov' }));
+
+    expect(provider.chat).toHaveBeenCalledTimes(2);
+    const prompt = provider.chat.mock.calls[1][0];
+    expect(prompt).toContain('Стиль оформления (обязателен)');
+    expect(prompt).toContain('С ЧЕМ поздравляем: День рождения');
+    expect(prompt).toContain('КОГО поздравляем: маму');
+    expect(prompt).toContain('60 лет, любит сад');
+    expect(prompt).not.toContain('Первый текст');
+    expect(profileStore.load(senderId).lastGeneration.input.preset).toBe('dovlatov');
+  });
 });
