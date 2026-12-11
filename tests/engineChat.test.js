@@ -1084,7 +1084,9 @@ describe('движок: карточка подтверждения поста',
     expect(provider.chat).toHaveBeenCalledTimes(1);
     expect(profileStore.load(senderId).lastGeneration.input).toEqual({
       text: 'тема про ёжика',
-      context: 'утро, слякоть'
+      context: 'утро, слякоть',
+      length: null,
+      angle: null
     });
 
     // Повторное нажатие по устаревшей карточке не запускает новую генерацию.
@@ -1156,5 +1158,71 @@ describe('движок: карточка подтверждения поста',
 
     await confirmPost(engine, callback, senderId);
     expect(provider.chat).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('движок: длина и ракурс поста', () => {
+  it('выбираются в карточке и попадают в промпт', async () => {
+    const { engine, provider, profileStore, message, callback } = makeHarness({ chatReply: 'Готовый пост' });
+    const senderId = 860;
+
+    await engine.handleMessage(message(senderId, 'Создать пост'));
+    await engine.handleMessage(message(senderId, 'тема про ёжика'));
+    const detailsMessage = message(senderId, 'утро, слякоть');
+    await engine.handleMessage(detailsMessage);
+
+    const keyboard = JSON.parse(detailsMessage.send.mock.calls[0][1].keyboard.toString());
+    const labels = keyboard.buttons.flat().map((button) => button.action.label);
+    expect(labels).toEqual(expect.arrayContaining([
+      '📏 Коротко', '📏 Средне', '📏 Длинно',
+      '🎬 История', '👀 Наблюдение', '💡 Совет', '😏 Ирония'
+    ]));
+    expect(labels.length).toBeLessThanOrEqual(10);
+
+    const lengthClick = callback(senderId, { a: 'postlen', s: 'post_topic', v: 'short' });
+    await engine.handleMessageEvent(lengthClick);
+    expect(String(lengthClick.send.mock.calls.at(-1)[0])).toContain('Длина: короткая');
+
+    const angleClick = callback(senderId, { a: 'postangle', s: 'post_topic', v: 'irony' });
+    await engine.handleMessageEvent(angleClick);
+    const preview = String(angleClick.send.mock.calls.at(-1)[0]);
+    expect(preview).toContain('Длина: короткая');
+    expect(preview).toContain('Ракурс: ирония');
+    expect(provider.chat).not.toHaveBeenCalled();
+
+    await confirmPost(engine, callback, senderId);
+
+    const prompt = provider.chat.mock.calls[0][0];
+    expect(prompt).toContain('Длина (обязательна): коротко');
+    expect(prompt).toContain('Ракурс (обязателен): ирония');
+    expect(profileStore.load(senderId).lastGeneration.input).toEqual({
+      text: 'тема про ёжика',
+      context: 'утро, слякоть',
+      length: 'short',
+      angle: 'irony'
+    });
+  });
+
+  it('смена стиля сохраняет выбранные длину и ракурс', async () => {
+    const { engine, provider, profileStore, message, callback } = makeHarness({ chatReply: 'Готовый пост' });
+    const senderId = 861;
+
+    await engine.handleMessage(message(senderId, 'Создать пост'));
+    await engine.handleMessage(message(senderId, 'тема про ёжика'));
+    await engine.handleMessage(message(senderId, 'утро, слякоть'));
+    await engine.handleMessageEvent(callback(senderId, { a: 'postlen', s: 'post_topic', v: 'long' }));
+    await engine.handleMessageEvent(callback(senderId, { a: 'postangle', s: 'post_topic', v: 'advice' }));
+    await confirmPost(engine, callback, senderId);
+
+    const generation = profileStore.load(senderId).lastGeneration;
+    await sleep(10);
+    await engine.handleMessageEvent(callback(senderId, { a: 'preset', p: 'dovlatov', g: generation.id }));
+    await sleep(10);
+
+    const prompt = provider.chat.mock.calls[1][0];
+    expect(prompt).toContain('Длина (обязательна): длинно');
+    expect(prompt).toContain('Ракурс (обязателен): польза');
+    expect(profileStore.load(senderId).lastGeneration.input.length).toBe('long');
+    expect(profileStore.load(senderId).lastGeneration.input.angle).toBe('advice');
   });
 });

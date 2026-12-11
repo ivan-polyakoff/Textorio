@@ -95,6 +95,22 @@ const POST_BRIEF = {
   finalLine: 'После проверки выдай готовый пост.'
 };
 
+// Длина и ракурс — данные для карточки подтверждения и промпта.
+// Кнопки показываются в том же порядке; максимум 3 длины и 4 ракурса
+// (вместе с остальными кнопками превью — не больше 10, лимит VK).
+const POST_LENGTHS = [
+  { id: 'short', button: 'Коротко', label: 'короткая', icon: '📏', instruction: 'Длина (обязательна): коротко — 200–400 знаков с пробелами. Не растягивай текст.' },
+  { id: 'medium', button: 'Средне', label: 'средняя', icon: '📏', instruction: 'Длина (обязательна): средне — 500–900 знаков с пробелами.' },
+  { id: 'long', button: 'Длинно', label: 'длинная', icon: '📏', instruction: 'Длина (обязательна): длинно — 1000–1500 знаков с пробелами, но без воды и повторов.' }
+];
+
+const POST_ANGLES = [
+  { id: 'story', button: 'История', label: 'история', icon: '🎬', instruction: 'Ракурс (обязателен): история — раскрой тему через конкретную сцену или случай; не выдумывай факты и личный опыт сверх темы и деталей.' },
+  { id: 'observation', button: 'Наблюдение', label: 'наблюдение', icon: '👀', instruction: 'Ракурс (обязателен): наблюдение — покажи тему через детали и обобщение, без сюжета и вымышленного личного опыта.' },
+  { id: 'advice', button: 'Совет', label: 'польза и совет', icon: '💡', instruction: 'Ракурс (обязателен): польза — сформулируй практический вывод или рекомендацию, вытекающую из темы и деталей.' },
+  { id: 'irony', button: 'Ирония', label: 'ирония', icon: '😏', instruction: 'Ракурс (обязателен): ирония — лёгкая ирония и самоирония без сарказма, грубости и насмешек над людьми.' }
+];
+
 function numbered(items) {
   return items.map((item, index) => `${index + 1}. ${item}`).join('\n');
 }
@@ -553,12 +569,18 @@ const pack = {
       // Перед генерацией показываем карточку «тема/детали» с кнопками
       // «Сгенерировать» и правкой — пользователь видит, что понял бот.
       confirmPreview: true,
+      lengths: POST_LENGTHS,
+      angles: POST_ANGLES,
       contextAsk: 'Тему понял. Добавьте пару бытовых деталей — что за ситуация, как настроение, самочувствие, что вокруг (можно одной строкой):',
       prompt: withSafetyRules((topic, preset, options = {}) => {
         const details = options.context?.trim() || '';
         const wantVerse = options.verse === true;
+        const length = POST_LENGTHS.find((item) => item.id === options.length) || null;
+        const angle = POST_ANGLES.find((item) => item.id === options.angle) || null;
 
         const extra = [
+          length ? length.instruction : '',
+          angle ? angle.instruction : '',
           preset ? `Стиль оформления (обязателен):\n"""\n${presetStyleText(preset)}\n"""` : '',
           preset ? 'Правила стиля выше приоритетнее общих рекомендаций по тону и оформлению.' : '',
           wantVerse ? 'Форма (обязательна): стихотворение. Напиши пост в стихах — рифма, ритм, строфы; сохрани смысл и детали.' : '',

@@ -78,7 +78,7 @@ describe('движок: обратная связь по генерациям', 
 
     const first = profileStore.load(senderId).lastGeneration;
     expect(first.skillId).toBe('post_topic');
-    expect(first.input).toEqual({ text: 'тема про ёжика', context: 'утро, слякоть' });
+    expect(first.input).toEqual({ text: 'тема про ёжика', context: 'утро, слякоть', length: null, angle: null });
     expect(first.feedbacks).toEqual([]);
     expect(first.id).toBeTruthy();
 

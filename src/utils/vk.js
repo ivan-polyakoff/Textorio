@@ -157,9 +157,10 @@ function buildInlinePostContextKeyboard({ skillId, backLabel, packId }) {
 }
 
 // Карточка подтверждения перед генерацией поста:
-// payload: { a: 'postgo', s: skillId } и
-// { a: 'postedit', s: skillId, f: 'topic'|'details' }.
-function buildInlinePostPreviewKeyboard({ skillId }) {
+// payload: { a: 'postgo', s: skillId }, { a: 'postedit', s: skillId, f: 'topic'|'details' },
+// { a: 'postlen', s: skillId, v: lengthId }, { a: 'postangle', s: skillId, v: angleId }.
+// Вместе с длиной и ракурсом — не больше 10 кнопок (лимит VK).
+function buildInlinePostPreviewKeyboard({ skillId, lengths = [], angles = [], lengthId, angleId }) {
   const Keyboard = getKeyboardModule();
 
   const builder = Keyboard.builder();
@@ -180,6 +181,28 @@ function buildInlinePostPreviewKeyboard({ skillId }) {
     payload: { a: 'postedit', s: skillId, f: 'details' },
     color: Keyboard.SECONDARY_COLOR
   });
+
+  if (lengths.length > 0) {
+    builder.row();
+    lengths.slice(0, 3).forEach((item) => {
+      builder.callbackButton({
+        label: `${item.id === lengthId ? '✓' : item.icon} ${item.button}`,
+        payload: { a: 'postlen', s: skillId, v: item.id },
+        color: item.id === lengthId ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR
+      });
+    });
+  }
+
+  if (angles.length > 0) {
+    builder.row();
+    angles.slice(0, 4).forEach((item) => {
+      builder.callbackButton({
+        label: `${item.id === angleId ? '✓' : item.icon} ${item.button}`,
+        payload: { a: 'postangle', s: skillId, v: item.id },
+        color: item.id === angleId ? Keyboard.PRIMARY_COLOR : Keyboard.SECONDARY_COLOR
+      });
+    });
+  }
 
   builder.inline(true);
   return builder;

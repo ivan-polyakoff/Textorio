@@ -88,8 +88,14 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
   }
 
   // Карточка «тема/детали» перед генерацией поста (скилл с confirmPreview).
-  function postPreviewKeyboard(skill) {
-    return buildInlinePostPreviewKeyboard({ skillId: skill.id });
+  function postPreviewKeyboard(skill, { length, angle } = {}) {
+    return buildInlinePostPreviewKeyboard({
+      skillId: skill.id,
+      lengths: skill.lengths,
+      angles: skill.angles,
+      lengthId: length,
+      angleId: angle
+    });
   }
 
   function previewValue(value, max = 500) {
@@ -100,17 +106,21 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
     return text.length > max ? `${text.slice(0, max)}…` : text;
   }
 
-  async function sendPostPreview(context, skill, topic, details) {
+  async function sendPostPreview(context, skill, { topic, details, length, angle }) {
+    const lengthPick = (skill.lengths || []).find((item) => item.id === length) || null;
+    const anglePick = (skill.angles || []).find((item) => item.id === angle) || null;
     const lines = [
       'Проверьте, что я понял:',
       '',
       `Тема: «${previewValue(topic)}»`,
       `Детали: ${details ? `«${previewValue(details)}»` : 'без деталей'}`,
+      `Длина: ${lengthPick ? lengthPick.label : 'средняя (по умолчанию)'}`,
+      `Ракурс: ${anglePick ? anglePick.label : 'на усмотрение автора'}`,
       '',
       'Если всё верно — нажмите «Сгенерировать».'
     ];
 
-    await send(context, lines.join('\n'), null, postPreviewKeyboard(skill));
+    await send(context, lines.join('\n'), null, postPreviewKeyboard(skill, { length, angle }));
   }
 
   // Выбор повода поздравления (скилл с occasions).
@@ -228,7 +238,9 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
       skill.prompt(generation.input.text, preset, {
         verse: generation.input.verse,
         context: generation.input.context,
-        occasion: generation.input.occasion
+        occasion: generation.input.occasion,
+        length: generation.input.length,
+        angle: generation.input.angle
       }),
       `Предыдущий вариант:\n${generation.result}`
     ];
@@ -307,7 +319,7 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
     }
 
     const parts = [
-      skill.prompt(generation.input.text, preset, { verse, context: generation.input.context, occasion: generation.input.occasion }),
+      skill.prompt(generation.input.text, preset, { verse, context: generation.input.context, occasion: generation.input.occasion, length: generation.input.length, angle: generation.input.angle }),
       'Перепиши именно исходный текст в заданном стиле оформления. Сохрани смысл и факты, не опирайся на предыдущие варианты.'
     ];
 
@@ -431,7 +443,7 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
 
   async function generateByText(skill, input, senderId) {
     const preset = (skill.presets || skill.resultPresets || []).find((item) => item.id === input.preset) || null;
-    const prompt = applyStyleHint(skill.prompt(input.text, preset, { verse: input.verse, context: input.context, occasion: input.occasion }), senderId);
+    const prompt = applyStyleHint(skill.prompt(input.text, preset, { verse: input.verse, context: input.context, occasion: input.occasion, length: input.length, angle: input.angle }), senderId);
     logPrompt(`${skill.id}${preset ? `:${preset.id}` : ''}`, prompt, senderId);
     return provider.chat(prompt, { system: SAFETY_RULES });
   }
@@ -593,11 +605,14 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
       }
 
       if (skill.confirmPreview) {
-        setUserState(context.senderId, registry.stateOf(skill), {
+        const next = {
           topic: userState.topic,
-          details: context.text
-        });
-        await sendPostPreview(context, skill, userState.topic, context.text);
+          details: context.text,
+          length: userState.length,
+          angle: userState.angle
+        };
+        setUserState(context.senderId, registry.stateOf(skill), next);
+        await sendPostPreview(context, skill, next);
         return;
       }
 
@@ -714,8 +729,9 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
     // Для «/пост тема» детали не спрашиваем: тема сама и есть вводные.
     // Но перед генерацией показываем карточку подтверждения.
     if (skill.confirmPreview) {
-      setUserState(context.senderId, registry.stateOf(skill), { topic: arg, details: null });
-      await sendPostPreview(context, skill, arg, null);
+      const next = { topic: arg, details: null, length: null, angle: null };
+      setUserState(context.senderId, registry.stateOf(skill), next);
+      await sendPostPreview(context, skill, next);
       return;
     }
 
@@ -1111,9 +1127,15 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
         }
 
         if (skill.confirmPreview) {
-          setUserState(senderId, registry.stateOf(skill), { topic: userState.topic, details: null });
+          const next = {
+            topic: userState.topic,
+            details: null,
+            length: userState.length,
+            angle: userState.angle
+          };
+          setUserState(senderId, registry.stateOf(skill), next);
           await safeAnswer(context, 'Без деталей');
-          await sendPostPreview(context, skill, userState.topic, null);
+          await sendPostPreview(context, skill, next);
           return;
         }
 
@@ -1183,7 +1205,10 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
         }
 
         if (payload.f === 'topic') {
-          setUserState(senderId, registry.stateOf(skill));
+          setUserState(senderId, registry.stateOf(skill), {
+            length: userState?.length,
+            angle: userState?.angle
+          });
           await safeAnswer(context, 'Меняем тему');
           await send(context, skill.ask);
           return;
@@ -1194,7 +1219,11 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
           return;
         }
 
-        setUserState(senderId, registry.stateOf(skill), { topic: userState.topic });
+        setUserState(senderId, registry.stateOf(skill), {
+          topic: userState.topic,
+          length: userState.length,
+          angle: userState.angle
+        });
         await safeAnswer(context, 'Меняем детали');
         await send(context, skill.contextAsk, null, postContextKeyboard(skill));
         return;
@@ -1209,7 +1238,12 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
           return;
         }
 
-        const input = { text: userState.topic, context: userState.details || null };
+        const input = {
+          text: userState.topic,
+          context: userState.details || null,
+          length: userState.length || null,
+          angle: userState.angle || null
+        };
         deleteUserState(senderId);
         await safeAnswer(context, 'Генерирую');
         await runGeneration(
@@ -1218,6 +1252,32 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
           () => runSkill(skill, context, input),
           { skillId: skill.id, kind: skill.kind, input, feedbacks: [] }
         );
+        return;
+      }
+
+      if (payload.a === 'postlen' || payload.a === 'postangle') {
+        const skill = registry.findSkillById(payload.s);
+        const userState = getUserState(senderId);
+        const isLength = payload.a === 'postlen';
+        const options = isLength ? skill?.lengths : skill?.angles;
+        const option = (options || []).find((item) => item.id === payload.v);
+
+        if (!skill?.confirmPreview || !userState?.topic || !option) {
+          await safeAnswer(context, 'Контекст устарел — начните заново');
+          return;
+        }
+
+        const next = {
+          topic: userState.topic,
+          details: userState.details || null,
+          length: userState.length || null,
+          angle: userState.angle || null,
+          [isLength ? 'length' : 'angle']: option.id
+        };
+
+        setUserState(senderId, registry.stateOf(skill), next);
+        await safeAnswer(context, isLength ? `Длина: ${option.label}` : `Ракурс: ${option.label}`);
+        await sendPostPreview(context, skill, next);
         return;
       }
 
