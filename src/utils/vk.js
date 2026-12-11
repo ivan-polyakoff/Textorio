@@ -140,6 +140,11 @@ function buildInlinePostContextKeyboard({ skillId, backLabel, packId }) {
     payload: { a: 'postctx', s: skillId },
     color: Keyboard.PRIMARY_COLOR
   });
+  builder.callbackButton({
+    label: '✏️ Изменить тему',
+    payload: { a: 'postedit', s: skillId, f: 'topic' },
+    color: Keyboard.SECONDARY_COLOR
+  });
   if (packId) {
     builder.callbackButton({
       label: backLabel || '⬅️ Назад',
@@ -147,6 +152,35 @@ function buildInlinePostContextKeyboard({ skillId, backLabel, packId }) {
       color: Keyboard.SECONDARY_COLOR
     });
   }
+  builder.inline(true);
+  return builder;
+}
+
+// Карточка подтверждения перед генерацией поста:
+// payload: { a: 'postgo', s: skillId } и
+// { a: 'postedit', s: skillId, f: 'topic'|'details' }.
+function buildInlinePostPreviewKeyboard({ skillId }) {
+  const Keyboard = getKeyboardModule();
+
+  const builder = Keyboard.builder();
+
+  builder.callbackButton({
+    label: '✅ Сгенерировать',
+    payload: { a: 'postgo', s: skillId },
+    color: Keyboard.POSITIVE_COLOR
+  });
+  builder.row();
+  builder.callbackButton({
+    label: '✏️ Тема',
+    payload: { a: 'postedit', s: skillId, f: 'topic' },
+    color: Keyboard.SECONDARY_COLOR
+  });
+  builder.callbackButton({
+    label: '✏️ Детали',
+    payload: { a: 'postedit', s: skillId, f: 'details' },
+    color: Keyboard.SECONDARY_COLOR
+  });
+
   builder.inline(true);
   return builder;
 }
@@ -327,6 +361,7 @@ module.exports = {
   buildInlineStyleKeyboard,
   buildInlineVerseKeyboard,
   buildInlinePostContextKeyboard,
+  buildInlinePostPreviewKeyboard,
   buildInlineOccasionKeyboard,
   buildInlineSkipKeyboard,
   buildEmptyKeyboard

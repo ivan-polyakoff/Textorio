@@ -59,6 +59,14 @@ function makeHarness({
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Карточка подтверждения перед генерацией поста: нажимаем «Сгенерировать».
+async function confirmPost(engine, callback, senderId, payload = { a: 'postgo', s: 'post_topic' }) {
+  const confirm = callback(senderId, payload);
+  await engine.handleMessageEvent(confirm);
+  await sleep(10);
+  return confirm;
+}
+
 describe('движок: бизнес-скиллы с опциональным фото', () => {
   it('описание товара по тексту идёт через chat, с фото — через vision', async () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'textorio-hybrid-'));
@@ -86,6 +94,9 @@ describe('движок: бизнес-скиллы с опциональным ф
     await engine.handleMessage({ senderId, peerId: senderId, text: 'Создать пост', attachments: [], send });
     await sleep(5);
     await engine.handleMessage({ senderId, peerId: senderId, text: 'тема', attachments: [], send });
+    await sleep(5);
+    // Сбрасываем незавершённый пост, чтобы он не перехватил следующую команду.
+    await engine.handleMessage({ senderId, peerId: senderId, text: '/start', attachments: [], send });
     await sleep(5);
 
     // Текст без фото — chat
@@ -368,12 +379,13 @@ describe('движок: пресеты стиля', () => {
   });
 
   it('logPrompts: промпт пишется в журнал только при включённом флаге', async () => {
-    const { engine, message } = makeHarness({ logPrompts: true });
+    const { engine, message, callback } = makeHarness({ logPrompts: true });
     const senderId = 830;
     const logSpy = jest.spyOn(require('../src/utils/logger').logger, 'log');
 
     await engine.handleMessage(message(senderId, '/пост тема про ёжика'));
     await sleep(5);
+    await confirmPost(engine, callback, senderId);
 
     const promptLines = logSpy.mock.calls.map((call) => String(call[0])).filter((line) => line.startsWith('Промпт ['));
 
@@ -405,9 +417,10 @@ describe('движок: пресеты стиля', () => {
 
     const kb = JSON.parse(topicMessage.send.mock.calls[0][1].keyboard.toString());
     const labels = kb.buttons.flat().map((b) => b.action.label);
-    expect(labels).toEqual(['🎲 Придумай сам']);
+    expect(labels).toEqual(['🎲 Придумай сам', '✏️ Изменить тему']);
 
     await engine.handleMessage(message(senderId, 'проспал, за окном слякоть'));
+    await confirmPost(engine, callback, senderId);
     expect(provider.chat).toHaveBeenCalledTimes(1);
     const prompt = provider.chat.mock.calls[0][0];
     expect(prompt).toContain('профессиональный автор текстов для социальных сетей');
@@ -423,6 +436,7 @@ describe('движок: пресеты стиля', () => {
     await engine.handleMessage(message(senderId, 'Создать пост'));
     await engine.handleMessage(message(senderId, 'Сегодня всё успел'));
     await engine.handleMessageEvent(callback(senderId, { a: 'postctx', s: 'post_topic' }));
+    await confirmPost(engine, callback, senderId);
 
     expect(provider.chat).toHaveBeenCalledTimes(1);
     const prompt = provider.chat.mock.calls[0][0];
@@ -435,15 +449,16 @@ describe('движок: пресеты стиля', () => {
   });
 
   it('пост: после генерации сразу предложено меню стилей', async () => {
-    const { engine, message } = makeHarness({ chatReply: 'Готовый пост' });
+    const { engine, message, callback } = makeHarness({ chatReply: 'Готовый пост' });
     const senderId = 834;
 
     await engine.handleMessage(message(senderId, 'Создать пост'));
     await engine.handleMessage(message(senderId, 'Сегодня всё успел'));
     const resultMessage = message(senderId, 'проспал, слякоть');
     await engine.handleMessage(resultMessage);
+    const confirm = await confirmPost(engine, callback, senderId);
 
-    const stylesMessage = resultMessage.send.mock.calls.find((call) => String(call[0]).startsWith('Можно переделать'));
+    const stylesMessage = confirm.send.mock.calls.find((call) => String(call[0]).startsWith('Можно переделать'));
     expect(stylesMessage).toBeTruthy();
 
     const keyboard = JSON.parse(stylesMessage[1].keyboard.toString());
@@ -551,7 +566,7 @@ describe('движок: пресеты стиля', () => {
     await engine.handleMessage(message(senderId, 'Создать пост'));
     await engine.handleMessage(message(senderId, 'Сегодня всё успел'));
     await engine.handleMessage(message(senderId, 'проспал, слякоть'));
-    await sleep(5);
+    await confirmPost(engine, callback, senderId);
 
     provider.chat
       .mockResolvedValueOnce('Второй вариант')
@@ -577,6 +592,7 @@ describe('движок: пресеты стиля', () => {
     await engine.handleMessage(message(senderId, 'Создать пост'));
     await engine.handleMessage(message(senderId, 'Сегодня всё успел'));
     await engine.handleMessage(message(senderId, 'проспал, слякоть'));
+    await confirmPost(engine, callback, senderId);
 
     const generation = profileStore.load(senderId).lastGeneration;
     await sleep(10);
@@ -607,6 +623,7 @@ describe('движок: пресеты стиля', () => {
     await engine.handleMessage(message(senderId, 'Создать пост'));
     await engine.handleMessage(message(senderId, 'Сегодня всё успел'));
     await engine.handleMessage(message(senderId, 'проспал, слякоть'));
+    await confirmPost(engine, callback, senderId);
 
     const generation = profileStore.load(senderId).lastGeneration;
     await sleep(10);
@@ -627,6 +644,7 @@ describe('движок: пресеты стиля', () => {
     await engine.handleMessage(message(senderId, 'Создать пост'));
     await engine.handleMessage(message(senderId, 'Сегодня всё успел'));
     await engine.handleMessage(message(senderId, 'проспал, слякоть'));
+    await confirmPost(engine, callback, senderId);
 
     const generation = profileStore.load(senderId).lastGeneration;
     await sleep(10);
@@ -651,6 +669,7 @@ describe('движок: пресеты стиля', () => {
     await engine.handleMessage(message(senderId, 'Создать пост'));
     await engine.handleMessage(message(senderId, 'Сегодня всё успел'));
     await engine.handleMessage(message(senderId, 'проспал, слякоть'));
+    await confirmPost(engine, callback, senderId);
 
     const generation = profileStore.load(senderId).lastGeneration;
     await sleep(10);
@@ -674,6 +693,7 @@ describe('движок: пресеты стиля', () => {
     await engine.handleMessage(message(senderId, 'Создать пост'));
     await engine.handleMessage(message(senderId, 'Сегодня всё успел'));
     await engine.handleMessage(message(senderId, 'проспал, слякоть'));
+    await confirmPost(engine, callback, senderId);
 
     const help = callback(senderId, { a: 'styleHelp', s: 'post_topic' });
     await engine.handleMessageEvent(help);
@@ -689,6 +709,7 @@ describe('движок: пресеты стиля', () => {
     await engine.handleMessage(message(senderId, 'Создать пост'));
     await engine.handleMessage(message(senderId, 'Сегодня всё успел'));
     await engine.handleMessageEvent(callback(senderId, { a: 'postctx', s: 'post_topic' }));
+    await confirmPost(engine, callback, senderId);
 
     const generation = profileStore.load(senderId).lastGeneration;
     expect(generation).toBeTruthy();
@@ -710,6 +731,7 @@ describe('движок: пресеты стиля', () => {
     await engine.handleMessage(message(senderId, 'Создать пост'));
     await engine.handleMessage(message(senderId, 'Сегодня всё успел'));
     await engine.handleMessage(message(senderId, 'проспал, за окном слякоть'));
+    await confirmPost(engine, callback, senderId);
 
     const generation = profileStore.load(senderId).lastGeneration;
     await sleep(10);
@@ -721,10 +743,11 @@ describe('движок: пресеты стиля', () => {
   });
 
   it('пост: «/пост тема» генерит сразу, тема идёт вводными', async () => {
-    const { engine, provider, message } = makeHarness({ chatReply: 'Уронил пульт с утра' });
+    const { engine, provider, message, callback } = makeHarness({ chatReply: 'Уронил пульт с утра' });
     const senderId = 822;
 
     await engine.handleMessage(message(senderId, '/пост сегодня всё успел'));
+    await confirmPost(engine, callback, senderId);
 
     expect(provider.chat).toHaveBeenCalledTimes(1);
     const prompt = provider.chat.mock.calls[0][0];
@@ -733,15 +756,16 @@ describe('движок: пресеты стиля', () => {
   });
 
   it('под результатом нет «Назад» — только реакции', async () => {
-    const { engine, message } = makeHarness();
+    const { engine, message, callback } = makeHarness();
     const senderId = 809;
 
     await engine.handleMessage(message(senderId, 'Создать пост'));
     await engine.handleMessage(message(senderId, 'тема про ёжика'));
     const resultMessage = message(senderId, 'утро, слякоть');
     await engine.handleMessage(resultMessage);
+    const confirm = await confirmPost(engine, callback, senderId);
 
-    const keyboard = JSON.parse(resultMessage.send.mock.calls[0][1].keyboard.toString());
+    const keyboard = JSON.parse(confirm.send.mock.calls[0][1].keyboard.toString());
     const hasBack = keyboard.buttons.flat().some((b) => {
       const payload = typeof b.action.payload === 'string' ? JSON.parse(b.action.payload) : b.action.payload;
       return payload.a === 'back';
@@ -1036,5 +1060,101 @@ describe('движок: поздравление', () => {
     expect(prompt).toContain('60 лет, любит сад');
     expect(prompt).not.toContain('Первый текст');
     expect(profileStore.load(senderId).lastGeneration.input.preset).toBe('dovlatov');
+  });
+});
+
+describe('движок: карточка подтверждения поста', () => {
+  it('перед генерацией показывает тему и детали, генерирует только по кнопке', async () => {
+    const { engine, provider, profileStore, message, callback } = makeHarness({ chatReply: 'Готовый пост' });
+    const senderId = 850;
+
+    await engine.handleMessage(message(senderId, 'Создать пост'));
+    await engine.handleMessage(message(senderId, 'тема про ёжика'));
+    const detailsMessage = message(senderId, 'утро, слякоть');
+    await engine.handleMessage(detailsMessage);
+
+    const preview = String(detailsMessage.send.mock.calls[0][0]);
+    expect(preview).toContain('Тема: «тема про ёжика»');
+    expect(preview).toContain('утро, слякоть');
+    expect(provider.chat).not.toHaveBeenCalled();
+    expect(profileStore.load(senderId).lastGeneration).toBeFalsy();
+
+    await confirmPost(engine, callback, senderId);
+
+    expect(provider.chat).toHaveBeenCalledTimes(1);
+    expect(profileStore.load(senderId).lastGeneration.input).toEqual({
+      text: 'тема про ёжика',
+      context: 'утро, слякоть'
+    });
+
+    // Повторное нажатие по устаревшей карточке не запускает новую генерацию.
+    const again = callback(senderId, { a: 'postgo', s: 'post_topic' });
+    await engine.handleMessageEvent(again);
+    expect(provider.chat).toHaveBeenCalledTimes(1);
+    expect(again.answer).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'show_snackbar',
+      text: expect.stringContaining('устарел')
+    }));
+  });
+
+  it('«Изменить тему» возвращает к вводу темы без генерации', async () => {
+    const { engine, provider, message, callback } = makeHarness({ chatReply: 'Готовый пост' });
+    const senderId = 851;
+
+    await engine.handleMessage(message(senderId, 'Создать пост'));
+    await engine.handleMessage(message(senderId, 'тема про ёжика'));
+    await engine.handleMessage(message(senderId, 'утро, слякоть'));
+
+    const edit = callback(senderId, { a: 'postedit', s: 'post_topic', f: 'topic' });
+    await engine.handleMessageEvent(edit);
+
+    expect(provider.chat).not.toHaveBeenCalled();
+    expect(String(edit.send.mock.calls[0][0])).toContain('о чём пост');
+
+    await engine.handleMessage(message(senderId, 'новая тема про кота'));
+    const detailsAsk = message(senderId, 'утро, слякоть');
+    await engine.handleMessage(detailsAsk);
+    expect(String(detailsAsk.send.mock.calls[0][0])).toContain('новая тема про кота');
+  });
+
+  it('«Изменить детали» спрашивает детали заново и показывает новое превью', async () => {
+    const { engine, provider, profileStore, message, callback } = makeHarness({ chatReply: 'Готовый пост' });
+    const senderId = 852;
+
+    await engine.handleMessage(message(senderId, 'Создать пост'));
+    await engine.handleMessage(message(senderId, 'тема про ёжика'));
+    await engine.handleMessage(message(senderId, 'утро, слякоть'));
+
+    const edit = callback(senderId, { a: 'postedit', s: 'post_topic', f: 'details' });
+    await engine.handleMessageEvent(edit);
+    expect(String(edit.send.mock.calls[0][0])).toContain('пару бытовых деталей');
+
+    const detailsMessage = message(senderId, 'вечер, дождь');
+    await engine.handleMessage(detailsMessage);
+    const preview = String(detailsMessage.send.mock.calls[0][0]);
+    expect(preview).toContain('Тема: «тема про ёжика»');
+    expect(preview).toContain('вечер, дождь');
+    expect(provider.chat).not.toHaveBeenCalled();
+
+    await confirmPost(engine, callback, senderId);
+    expect(provider.chat).toHaveBeenCalledTimes(1);
+    expect(profileStore.load(senderId).lastGeneration.input.context).toBe('вечер, дождь');
+  });
+
+  it('«Придумай сам» тоже показывает превью без деталей', async () => {
+    const { engine, provider, message, callback } = makeHarness({ chatReply: 'Готовый пост' });
+    const senderId = 853;
+
+    await engine.handleMessage(message(senderId, 'Создать пост'));
+    await engine.handleMessage(message(senderId, 'тема про ёжика'));
+
+    const ctx = callback(senderId, { a: 'postctx', s: 'post_topic' });
+    await engine.handleMessageEvent(ctx);
+
+    expect(provider.chat).not.toHaveBeenCalled();
+    expect(String(ctx.send.mock.calls[0][0])).toContain('без деталей');
+
+    await confirmPost(engine, callback, senderId);
+    expect(provider.chat).toHaveBeenCalledTimes(1);
   });
 });

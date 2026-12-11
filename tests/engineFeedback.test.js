@@ -9,6 +9,13 @@ const businessPack = require('../src/skills/packs/business');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+async function confirmPost(engine, callback, senderId) {
+  const confirm = callback(senderId, { a: 'postgo', s: 'post_topic' });
+  await engine.handleMessageEvent(confirm);
+  await sleep(10);
+  return confirm;
+}
+
 function makeHarness() {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'textorio-engine-'));
   const profileStore = createProfileStore({ dataDir });
@@ -64,6 +71,7 @@ describe('движок: обратная связь по генерациям', 
     await sleep(15);
     await engine.handleMessage(message(senderId, 'тема про ёжика'));
     await engine.handleMessage(message(senderId, 'утро, слякоть'));
+    await confirmPost(engine, callback, senderId);
 
     expect(provider.chat).toHaveBeenCalledTimes(1);
     expect(provider.chat.mock.calls[0][0]).toContain('тема про ёжика');
@@ -95,6 +103,7 @@ describe('движок: обратная связь по генерациям', 
     await sleep(15);
     await engine.handleMessage(message(senderId, 'тема'));
     await engine.handleMessage(message(senderId, 'утро, слякоть'));
+    await confirmPost(engine, callback, senderId);
     const first = profileStore.load(senderId).lastGeneration;
 
     await sleep(15);
@@ -123,6 +132,7 @@ describe('движок: обратная связь по генерациям', 
     await sleep(15);
     await engine.handleMessage(message(senderId, 'тема'));
     await engine.handleMessage(message(senderId, 'утро, слякоть'));
+    await confirmPost(engine, callback, senderId);
     const first = profileStore.load(senderId).lastGeneration;
 
     await sleep(15);
@@ -181,13 +191,14 @@ describe('движок: обратная связь по генерациям', 
   });
 
   it('навигация сбрасывает состояние сценария, но не lastGeneration', async () => {
-    const { engine, provider, profileStore, message } = makeHarness();
+    const { engine, provider, profileStore, message, callback } = makeHarness();
     const senderId = 107;
 
     await engine.handleMessage(message(senderId, 'Создать пост'));
     await sleep(15);
     await engine.handleMessage(message(senderId, 'тема'));
     await engine.handleMessage(message(senderId, 'утро, слякоть'));
+    await confirmPost(engine, callback, senderId);
     const generationId = profileStore.load(senderId).lastGeneration.id;
 
     await engine.handleMessage(message(senderId, '/start'));

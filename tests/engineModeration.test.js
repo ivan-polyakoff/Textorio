@@ -14,6 +14,13 @@ const { SAFETY_RULES } = require('../src/config/safety');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+async function confirmPost(engine, callback, senderId) {
+  const confirm = callback(senderId, { a: 'postgo', s: 'post_topic' });
+  await engine.handleMessageEvent(confirm);
+  await sleep(10);
+  return confirm;
+}
+
 function makeHarness(chatReply = 'РЕЗУЛЬТАТ') {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'textorio-moderation-'));
   const profileStore = createProfileStore({ dataDir });
@@ -45,7 +52,17 @@ function makeHarness(chatReply = 'РЕЗУЛЬТАТ') {
     };
   }
 
-  return { engine, provider, profileStore, message };
+  function callback(senderId, payload) {
+    return {
+      userId: senderId,
+      peerId: senderId,
+      eventPayload: payload,
+      answer: jest.fn(async () => {}),
+      send: jest.fn(async () => {})
+    };
+  }
+
+  return { engine, provider, profileStore, message, callback };
 }
 
 describe('движок: цензура входа', () => {
@@ -86,13 +103,14 @@ describe('движок: цензура входа', () => {
   });
 
   it('мирная метафора не блокируется и уходит в модель', async () => {
-    const { engine, provider, message } = makeHarness();
+    const { engine, provider, message, callback } = makeHarness();
     const context = message(204, 'Напиши пост про то, как убить время в очереди');
 
     await engine.handleMessage(context);
+    const confirm = await confirmPost(engine, callback, 204);
 
     expect(provider.chat).toHaveBeenCalledTimes(1);
-    expect(context.send.mock.calls[0][0]).toBe('РЕЗУЛЬТАТ');
+    expect(confirm.send.mock.calls[0][0]).toBe('РЕЗУЛЬТАТ');
   });
 });
 
@@ -116,24 +134,26 @@ describe('движок: подмена отказов модели', () => {
   });
 
   it('обычный ответ модели не подменяется', async () => {
-    const { engine, message } = makeHarness('Готовый пост про кота.');
+    const { engine, message, callback } = makeHarness('Готовый пост про кота.');
     const context = message(213, 'Напиши пост про кота');
 
     await engine.handleMessage(context);
+    const confirm = await confirmPost(engine, callback, 213);
 
-    expect(context.send.mock.calls[0][0]).toBe('Готовый пост про кота.');
+    expect(confirm.send.mock.calls[0][0]).toBe('Готовый пост про кота.');
   });
 });
 
 describe('движок: правила безопасности в промптах', () => {
   it('промпт скилла получает правила отдельным system-сообщением', async () => {
-    const { engine, provider, message } = makeHarness();
+    const { engine, provider, message, callback } = makeHarness();
     const senderId = 221;
 
     await engine.handleMessage(message(senderId, 'Создать пост'));
     await sleep(15);
     await engine.handleMessage(message(senderId, 'тема про ёжика'));
     await engine.handleMessage(message(senderId, 'утро, слякоть'));
+    await confirmPost(engine, callback, senderId);
 
     expect(provider.chat).toHaveBeenCalledTimes(1);
     const [prompt, options] = provider.chat.mock.calls[0];

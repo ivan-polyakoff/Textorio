@@ -10,6 +10,13 @@ const { GENERAL_REFUSAL_TEXT } = require('../src/core/moderation');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+async function confirmPost(engine, callback, senderId) {
+  const confirm = callback(senderId, { a: 'postgo', s: 'post_topic' });
+  await engine.handleMessageEvent(confirm);
+  await sleep(10);
+  return confirm;
+}
+
 function makeHarness({ chatReply = 'РЕЗУЛЬТАТ', moderationPolicy, adminIds = [] } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'textorio-stage2-'));
   const profileStore = createProfileStore({ dataDir });
@@ -65,6 +72,7 @@ describe('движок: память стиля', () => {
     await sleep(15);
     await engine.handleMessage(message(senderId, 'тема про кота'));
     await engine.handleMessage(message(senderId, 'утро, слякоть'));
+    await confirmPost(engine, callback, senderId);
 
     const generation = profileStore.load(senderId).lastGeneration;
 
@@ -94,6 +102,7 @@ describe('движок: память стиля', () => {
     await sleep(15);
     await engine.handleMessage(message(senderId, 'тема'));
     await engine.handleMessage(message(senderId, 'утро, слякоть'));
+    await confirmPost(engine, callback, senderId);
 
     const generation = profileStore.load(senderId).lastGeneration;
 
@@ -126,6 +135,7 @@ describe('движок: память стиля', () => {
     await sleep(15);
     await engine.handleMessage(message(senderId, 'тема'));
     await engine.handleMessage(message(senderId, 'утро, слякоть'));
+    await confirmPost(engine, callback, senderId);
 
     const generation = profileStore.load(senderId).lastGeneration;
     await sleep(15);

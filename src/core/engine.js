@@ -3,7 +3,7 @@
 // через контракт (src/providers/provider.js). Ни VK, ни GigaChat здесь не упоминаются.
 // Специфика VK (клавиатуры vk-io, скачивание фото) остаётся в transport.
 
-const { sendWithOptionalKeyboard, getPhotoUrls, withTyping, buildKeyboard, buildInlineFeedbackKeyboard, buildInlineStyleKeyboard, buildInlineVerseKeyboard, buildInlinePostContextKeyboard, buildInlineOccasionKeyboard, buildInlineSkipKeyboard, buildEmptyKeyboard } = require('../utils/vk');
+const { sendWithOptionalKeyboard, getPhotoUrls, withTyping, buildKeyboard, buildInlineFeedbackKeyboard, buildInlineStyleKeyboard, buildInlineVerseKeyboard, buildInlinePostContextKeyboard, buildInlinePostPreviewKeyboard, buildInlineOccasionKeyboard, buildInlineSkipKeyboard, buildEmptyKeyboard } = require('../utils/vk');
 const { createRateLimiter } = require('../utils/rateLimiter');
 const { getPersona } = require('../config/persona');
 const { SAFETY_RULES } = require('../config/safety');
@@ -85,6 +85,32 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
   // Вопрос бытовых деталей после темы поста (скилл с wantsContext).
   function postContextKeyboard(skill) {
     return buildInlinePostContextKeyboard({ skillId: skill.id });
+  }
+
+  // Карточка «тема/детали» перед генерацией поста (скилл с confirmPreview).
+  function postPreviewKeyboard(skill) {
+    return buildInlinePostPreviewKeyboard({ skillId: skill.id });
+  }
+
+  function previewValue(value, max = 500) {
+    const text = String(value || '').trim();
+
+    if (!text) return 'без деталей';
+
+    return text.length > max ? `${text.slice(0, max)}…` : text;
+  }
+
+  async function sendPostPreview(context, skill, topic, details) {
+    const lines = [
+      'Проверьте, что я понял:',
+      '',
+      `Тема: «${previewValue(topic)}»`,
+      `Детали: ${details ? `«${previewValue(details)}»` : 'без деталей'}`,
+      '',
+      'Если всё верно — нажмите «Сгенерировать».'
+    ];
+
+    await send(context, lines.join('\n'), null, postPreviewKeyboard(skill));
   }
 
   // Выбор повода поздравления (скилл с occasions).
@@ -566,6 +592,15 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
         return;
       }
 
+      if (skill.confirmPreview) {
+        setUserState(context.senderId, registry.stateOf(skill), {
+          topic: userState.topic,
+          details: context.text
+        });
+        await sendPostPreview(context, skill, userState.topic, context.text);
+        return;
+      }
+
       deleteUserState(context.senderId);
       const input = { text: userState.topic, context: context.text };
 
@@ -676,9 +711,15 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
       return;
     }
 
+    // Для «/пост тема» детали не спрашиваем: тема сама и есть вводные.
+    // Но перед генерацией показываем карточку подтверждения.
+    if (skill.confirmPreview) {
+      setUserState(context.senderId, registry.stateOf(skill), { topic: arg, details: null });
+      await sendPostPreview(context, skill, arg, null);
+      return;
+    }
+
     deleteUserState(context.senderId);
-    // Для «/пост тема» детали не спрашиваем: тема сама и есть вводные,
-    // остальное модель дозаполнит по шаблону сцены.
     const input = { text: arg };
     await runGeneration(
       context,
@@ -1069,6 +1110,13 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
           return;
         }
 
+        if (skill.confirmPreview) {
+          setUserState(senderId, registry.stateOf(skill), { topic: userState.topic, details: null });
+          await safeAnswer(context, 'Без деталей');
+          await sendPostPreview(context, skill, userState.topic, null);
+          return;
+        }
+
         deleteUserState(senderId);
         const input = { text: userState.topic, context: null };
         await safeAnswer(context, 'Придумываю детали сам');
@@ -1116,6 +1164,54 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
         deleteUserState(senderId);
         const input = { text: userState.target, context: null, occasion: userState.occasion };
         await safeAnswer(context, 'Без деталей');
+        await runGeneration(
+          context,
+          registry.packRows(skill.pack),
+          () => runSkill(skill, context, input),
+          { skillId: skill.id, kind: skill.kind, input, feedbacks: [] }
+        );
+        return;
+      }
+
+      if (payload.a === 'postedit') {
+        const skill = registry.findSkillById(payload.s);
+        const userState = getUserState(senderId);
+
+        if (!skill?.confirmPreview) {
+          await safeAnswer(context, 'Не понял действие');
+          return;
+        }
+
+        if (payload.f === 'topic') {
+          setUserState(senderId, registry.stateOf(skill));
+          await safeAnswer(context, 'Меняем тему');
+          await send(context, skill.ask);
+          return;
+        }
+
+        if (!userState?.topic) {
+          await safeAnswer(context, 'Сначала напишите тему');
+          return;
+        }
+
+        setUserState(senderId, registry.stateOf(skill), { topic: userState.topic });
+        await safeAnswer(context, 'Меняем детали');
+        await send(context, skill.contextAsk, null, postContextKeyboard(skill));
+        return;
+      }
+
+      if (payload.a === 'postgo') {
+        const skill = registry.findSkillById(payload.s);
+        const userState = getUserState(senderId);
+
+        if (!skill?.confirmPreview || !userState?.topic) {
+          await safeAnswer(context, 'Контекст устарел — начните заново');
+          return;
+        }
+
+        const input = { text: userState.topic, context: userState.details || null };
+        deleteUserState(senderId);
+        await safeAnswer(context, 'Генерирую');
         await runGeneration(
           context,
           registry.packRows(skill.pack),
