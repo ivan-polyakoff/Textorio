@@ -112,6 +112,12 @@ function createSkillRegistry(packs, options = {}) {
   }
 
   function mainMenuRows() {
+    // Один раздел — «главное меню» и есть меню его задач: любой ответ
+    // без явной клавиатуры снова открывает задачи автора.
+    if (packs.length === 1) {
+      return packRows(packs[0].id);
+    }
+
     return [
       ...chunkRows(packs.map((pack) => ({ label: labeled(pack), color: pack.color || 'primary' }))),
       [{ label: `ℹ️ ${aboutButton}`, color: 'secondary' }]
@@ -151,7 +157,7 @@ function createSkillRegistry(packs, options = {}) {
           rows: packRows(pack.id),
           text: 'Выберите задачу.',
           pack: pack.id,
-          isWelcome: false
+          isWelcome: true
         };
       }
 
