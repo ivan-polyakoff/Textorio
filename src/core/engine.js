@@ -630,7 +630,22 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
 
     // Скилл с вопросом о деталях: первый текст — это тема, а не генерация.
     if (skill.wantsContext) {
-      setUserState(context.senderId, registry.stateOf(skill), { topic: context.text });
+      // При смене темы старые детали не теряем: сразу показываем превью,
+      // а поменять их можно кнопкой «✏️ Детали».
+      const keepDetails = Object.prototype.hasOwnProperty.call(userState, 'details');
+      const next = {
+        topic: context.text,
+        details: keepDetails ? userState.details : null,
+        length: userState.length,
+        angle: userState.angle
+      };
+      setUserState(context.senderId, registry.stateOf(skill), next);
+
+      if (skill.confirmPreview && keepDetails) {
+        await sendPostPreview(context, skill, next);
+        return;
+      }
+
       await send(context, skill.contextAsk, null, postContextKeyboard(skill));
       return;
     }
@@ -1206,6 +1221,7 @@ function createBotEngine({ vk, provider, assistant, registry, personaId, profile
 
         if (payload.f === 'topic') {
           setUserState(senderId, registry.stateOf(skill), {
+            details: userState?.details ?? null,
             length: userState?.length,
             angle: userState?.angle
           });

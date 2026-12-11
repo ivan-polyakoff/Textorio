@@ -1099,7 +1099,7 @@ describe('движок: карточка подтверждения поста',
     }));
   });
 
-  it('«Изменить тему» возвращает к вводу темы без генерации', async () => {
+  it('«Изменить тему» возвращает к вводу темы, сохраняя детали', async () => {
     const { engine, provider, message, callback } = makeHarness({ chatReply: 'Готовый пост' });
     const senderId = 851;
 
@@ -1113,10 +1113,15 @@ describe('движок: карточка подтверждения поста',
     expect(provider.chat).not.toHaveBeenCalled();
     expect(String(edit.send.mock.calls[0][0])).toContain('о чём пост');
 
-    await engine.handleMessage(message(senderId, 'новая тема про кота'));
-    const detailsAsk = message(senderId, 'утро, слякоть');
-    await engine.handleMessage(detailsAsk);
-    expect(String(detailsAsk.send.mock.calls[0][0])).toContain('новая тема про кота');
+    const topicMessage = message(senderId, 'новая тема про кота');
+    await engine.handleMessage(topicMessage);
+
+    // Меняем только тему: детали не переспрашиваем, сразу показываем превью.
+    const preview = String(topicMessage.send.mock.calls[0][0]);
+    expect(preview).toContain('Тема: «новая тема про кота»');
+    expect(preview).toContain('утро, слякоть');
+    expect(preview).not.toContain('Добавьте пару');
+    expect(provider.chat).not.toHaveBeenCalled();
   });
 
   it('«Изменить детали» спрашивает детали заново и показывает новое превью', async () => {
