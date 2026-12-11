@@ -144,11 +144,21 @@ describe('createSkillRegistry', () => {
     expect(registry.findPackHelp('unknown', 'Помощь')).toBeNull();
   });
 
-  it('SKILL_PACKS фильтрует паки: только business', () => {
+  it('один пак: /start сразу открывает его меню задач, без выбора раздела', () => {
     const registry = createSkillRegistry([businessPack]);
+    const start = registry.findNavigation('/start');
 
-    expect(registry.findNavigation('/start').rows.flat().map((b) => b.label)).toEqual(['🛒 Я — продавец', 'ℹ️ О проекте «Тексторио»']);
+    expect(start.pack).toBe('business');
+    expect(start.rows.flat().map((b) => b.label)).toContain('🏷️ Описание товара');
+    expect(start.rows.flat().map((b) => b.label)).not.toContain('🏠 Главное меню');
     expect(registry.findSkillByText('Улучшить стиль')).toBeNull();
     expect(registry.findSkillByText('Рекламный текст').id).toBe('ad_text');
+  });
+
+  it('по умолчанию загружается только авторский пак', () => {
+    const { loadSkillPacks } = require('../src/skills');
+    const ids = loadSkillPacks({ skillPacks: '' }).map((pack) => pack.id);
+
+    expect(ids).toEqual(['bloggers']);
   });
 });

@@ -128,16 +128,32 @@ function createSkillRegistry(packs, options = {}) {
       color: skill.color || 'primary'
     })));
 
-    return [...rows, [
-      { label: `❓ ${sectionHelpButton}`, color: 'secondary' },
-      { label: `🏠 ${mainMenuButton}`, color: 'secondary' }
-    ]];
+    // При одном разделе «Главное меню» вело бы в тот же экран — не дублируем.
+    const navigationRows = packs.length > 1
+      ? [
+          { label: `❓ ${sectionHelpButton}`, color: 'secondary' },
+          { label: `🏠 ${mainMenuButton}`, color: 'secondary' }
+        ]
+      : [{ label: `❓ ${sectionHelpButton}`, color: 'secondary' }];
+
+    return [...rows, navigationRows];
   }
 
   // --- Поиск по тексту/состоянию/интенту ---
 
   function findNavigation(text) {
     if (text === '/start' || text === mainMenuButton) {
+      // Один раздел — сразу его меню задач, без выбора «для кого текст».
+      if (packs.length === 1) {
+        const pack = packs[0];
+        return {
+          rows: packRows(pack.id),
+          text: pack.menuText,
+          pack: pack.id,
+          isWelcome: true
+        };
+      }
+
       return { rows: mainMenuRows(), text: welcomeText, isWelcome: true };
     }
 

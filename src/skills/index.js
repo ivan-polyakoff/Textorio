@@ -1,5 +1,6 @@
 // Загрузчик скиллов: собирает паки по SKILL_PACKS из env.
-// По умолчанию — оба встроенных пака (прежнее поведение бота).
+// Бизнес-пак временно отключён: по умолчанию только «Я — автор».
+// Вернуть бизнес: SKILL_PACKS=bloggers,business.
 
 const bloggersPack = require('./packs/bloggers');
 const businessPack = require('./packs/business');
@@ -9,7 +10,7 @@ const PACKS_BY_ID = {
   business: businessPack
 };
 
-const DEFAULT_PACKS = ['bloggers', 'business'];
+const DEFAULT_PACKS = ['bloggers'];
 
 function loadSkillPacks(env) {
   const requested = (env.skillPacks || '')
