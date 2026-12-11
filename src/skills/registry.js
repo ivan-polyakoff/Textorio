@@ -143,14 +143,15 @@ function createSkillRegistry(packs, options = {}) {
 
   function findNavigation(text) {
     if (text === '/start' || text === mainMenuButton) {
-      // Один раздел — сразу его меню задач, без выбора «для кого текст».
+      // Один раздел — сразу его меню задач, без рассказа о разделе
+      // и без выбора «для кого текст».
       if (packs.length === 1) {
         const pack = packs[0];
         return {
           rows: packRows(pack.id),
-          text: pack.menuText,
+          text: 'Выберите задачу.',
           pack: pack.id,
-          isWelcome: true
+          isWelcome: false
         };
       }
 

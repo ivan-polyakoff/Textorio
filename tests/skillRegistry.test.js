@@ -149,6 +149,8 @@ describe('createSkillRegistry', () => {
     const start = registry.findNavigation('/start');
 
     expect(start.pack).toBe('business');
+    expect(start.text).toBe('Выберите задачу.');
+    expect(start.isWelcome).toBe(false);
     expect(start.rows.flat().map((b) => b.label)).toContain('🏷️ Описание товара');
     expect(start.rows.flat().map((b) => b.label)).not.toContain('🏠 Главное меню');
     expect(registry.findSkillByText('Улучшить стиль')).toBeNull();
